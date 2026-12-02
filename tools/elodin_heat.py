@@ -157,7 +157,7 @@ def main():
                     "A2RL_ELODIN_IN_PROCESS": "1", "A2RL_ELODIN_DB": str(store / "db"),
                     "A2RL_ELODIN_START_SIDE": str(0. if args.launch_interval else lane),
                     "A2RL_HEAT_START_FORWARD": str(lane if args.launch_interval else 0.),
-                    "A2RL_ELODIN_FPV": str(store / "replay.mp4"), "A2RL_FPV_BREAKUP": "0",
+                    "A2RL_ELODIN_FPV": str(store / "replay.mp4"),
                     "A2RL_ELODIN_SECONDS": str(args.seconds), "ELODIN_ASSETS_DIR": str(store / "assets"),
                     "A2RL_SITL_PORT_OFFSET": str(args.port_offset + i * 20),
                     "A2RL_HEAT_SOCKET": path, "A2RL_HEAT_PILOT": str(i),

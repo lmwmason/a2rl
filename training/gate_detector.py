@@ -13,7 +13,8 @@ def block(inputs, outputs):
 
 
 class GateNet(nn.Module):
-    """Output channel 0 is the gate-frame mask; channels 1-4 (when present) are the inner-corner heatmaps."""
+    """Output channel 0 is the gate-frame mask. Channels 1-4 are per-corner heatmaps (5 outputs); a single channel 1 is a
+    corner heatmap that does not say which corner it is (2 outputs)."""
 
     def __init__(self, width=16, outputs=1):
         super().__init__()

@@ -37,13 +37,13 @@ def perturbed_map(sigma, yaw_sigma, seed=1):
     return corners
 
 
-def run(trace, model, threshold, fuse, start=0., exposure=1., breakup=0.):
+def run(trace, model, threshold, fuse, start=0., exposure=1.):
     t, truth_p, truth_v, quat, gyro, accel = trace[:, 0], trace[:, 1:4], trace[:, 4:7], trace[:, 7:11], trace[:, 11:14], trace[:, 14:17]
     first = int(np.searchsorted(t, start))
     rotations = [gg.rotation(q) for q in quat]
     rng = np.random.default_rng(0)
     estimator = StateEstimator(truth_p[first] + rng.normal(0, .1, 3), truth_v[first], pose.rodrigues(rng.normal(0, np.radians(1.), 3)) @ rotations[first])
-    renderer = CameraRenderer(load_sim(), 480, 360, exposure=exposure, breakup=breakup)
+    renderer = CameraRenderer(load_sim(), 480, 360, exposure=exposure)
     next_frame, stats = t[first], dict(frames=0, detected=0, solved=0, accepted=0)
     errors = np.empty((len(t) - first, 3))
     for k in range(first, len(t)):
@@ -76,7 +76,6 @@ def main():
     parser.add_argument("--map-sigma", type=float, default=0., help="error of the believed gate positions in meters")
     parser.add_argument("--map-yaw", type=float, default=0., help="error of the believed gate headings in degrees")
     parser.add_argument("--exposure", type=float, default=1.)
-    parser.add_argument("--breakup", type=float, default=0., help="HDZero-style video breakup strength")
     parser.add_argument("--fused-only", action="store_true")
     args = parser.parse_args()
     torch.set_num_threads(8)
@@ -86,7 +85,7 @@ def main():
         gg.CORNER_WORLD = perturbed_map(args.map_sigma, args.map_yaw)
     for fuse in ((True,) if args.fused_only else (False, True)):
         began = time.time()
-        t, errors, stats = run(trace, model, args.threshold, fuse, args.start, args.exposure, args.breakup)
+        t, errors, stats = run(trace, model, args.threshold, fuse, args.start, args.exposure)
         label = "camera + IMU" if fuse else "IMU only  "
         rms = np.sqrt(np.mean(errors ** 2, axis=0))
         print(f"{label}: position RMSE {rms[0]:.2f} m, velocity RMSE {rms[1]:.2f} m/s, attitude RMSE {rms[2]:.2f} deg, "

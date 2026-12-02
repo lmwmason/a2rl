@@ -18,13 +18,12 @@ The public dashboard shows the replay, its simulator, and evaluation histories. 
 | Course | 2026 race reconstruction with 12 scored apertures per lap. The 2025 baseline uses 11 apertures from the published flight plan. |
 | Arena | Competition gate textures and an arena reconstructed from photographs, with approximate ceiling and lighting geometry |
 
-HDZero-style breakup approximates localized degradation on a weak digital link. The camera model currently omits rolling shutter, motion blur, and measured exposure response.
+The camera model currently omits rolling shutter, motion blur, and measured exposure response.
 
 - [TU Delft Grand Challenge flight plan](https://github.com/tudelft/optimal_quad_control_RL/blob/a2rl2025/flight_plans/grand_challenge.json)
 - [MonoRace flight logs and camera calibration](https://doi.org/10.4121/039abd82-094c-4c93-baa1-e7446f562e0e)
 - [MonoRace competition results](https://arxiv.org/html/2601.15222)
 - [Competition aircraft specifications](https://onlinelibrary.wiley.com/doi/10.1002/rob.70371)
-- [HDZero pixel-level breakup](https://www.hd-zero.com/motion-clarity)
 
 ### Aerodynamic calibration
 
@@ -55,7 +54,7 @@ Set `A2RL_COURSE=2026-practice` to use the 2026 race reconstruction. The horizon
 
 ![Gate centers and crossing directions for the reconstructed 2026 course](docs/screenshots/a2rl-2026-race-plan.png)
 
-The [airframe profile](assets/a2rl-2025-airframe.toml) describes the 966 g aircraft, inertia, motor response, and drag fit used in this project. Set `A2RL_AIRFRAME` to a measured replacement profile as data becomes available. The default profile follows the MonoRace logs, including a yaw authority the hand-tuned teacher cannot fly. Use `assets/a2rl-2025-airframe-teacher.toml` for teacher demonstrations, and `python -m tools.make_airframe_variant SEED OUT.toml` for randomized plants. The original Rust fisheye renderer produces FPV from Elodin's time-stamped position and attitude. The recorded 480 × 360 video and the policy's 96 × 72 RGB images derive from the same frames. The renderer keeps the floor, curtain walls, ceiling lights, and optional HDZero-style breakup. The Elodin editor can separately show its pinhole preview with `A2RL_ELODIN_PREVIEW=1`. Firmware rates and hardware for the entry year still require their own measurements.
+The [airframe profile](assets/a2rl-2025-airframe.toml) describes the 966 g aircraft, inertia, motor response, and drag fit used in this project. Set `A2RL_AIRFRAME` to a measured replacement profile as data becomes available. The default profile follows the MonoRace logs, including a yaw authority the hand-tuned teacher cannot fly. Use `assets/a2rl-2025-airframe-teacher.toml` for teacher demonstrations, and `python -m tools.make_airframe_variant SEED OUT.toml` for randomized plants. The original Rust fisheye renderer produces FPV from Elodin's time-stamped position and attitude. The recorded 480 × 360 video and the policy's 96 × 72 RGB images derive from the same frames. The renderer keeps the floor, curtain walls, and ceiling lights. The Elodin editor can separately show its pinhole preview with `A2RL_ELODIN_PREVIEW=1`. Firmware rates and hardware for the entry year still require their own measurements.
 
 Build the Rust library and set up the external Elodin harness. The harness commit and Elodin release below pin the bridge and camera API. Install Git LFS before cloning to retrieve its visual assets.
 
@@ -87,7 +86,7 @@ A2RL_COURSE=2026-practice A2RL_ELODIN_POLICY="$a2rl_root/runs/mck-imu-racing-v1/
   A2RL_ELODIN_DB="$(mktemp -d)/flight" elodin editor "$a2rl_root/tools/elodin_a2rl.py"
 ```
 
-Use a fresh `A2RL_ELODIN_DB` for each rollout. The runner loads the checked-in [Betaflight SITL preset](assets/a2rl-betaflight-sitl.cli) into a fresh firmware working directory. FFmpeg records the shared camera when `A2RL_ELODIN_FPV` is set. Set `A2RL_ELODIN_CHASE=1` to render a synchronized third-person recording from the same Elodin state. The replay has synchronized RC and race-result JSON sidecars. The demonstration and its IMU sidecar are saved only after two clean laps. `A2RL_ELODIN_START_SIDE` sets the lateral start offset in meters. `A2RL_FPV_EXPOSURE`, `A2RL_FPV_BREAKUP`, and `A2RL_FPV_SEED` set the camera effect parameters. Full flight-log agreement for the target airframe remains unverified. [Elodin release](https://github.com/elodin-sys/elodin/releases/tag/v0.17.3) · [Upstream lockstep bridge](https://github.com/elodin-sys/ai-grand-prix/blob/13f9f9e3d5a3130f0ce0b65500d9f309cc1e11b2/ARCHITECTURE.md)
+Use a fresh `A2RL_ELODIN_DB` for each rollout. The runner loads the checked-in [Betaflight SITL preset](assets/a2rl-betaflight-sitl.cli) into a fresh firmware working directory. FFmpeg records the shared camera when `A2RL_ELODIN_FPV` is set. Set `A2RL_ELODIN_CHASE=1` to render a synchronized third-person recording from the same Elodin state. The replay has synchronized RC and race-result JSON sidecars. The demonstration and its IMU sidecar are saved only after two clean laps. `A2RL_ELODIN_START_SIDE` sets the lateral start offset in meters. `A2RL_FPV_EXPOSURE` sets the camera exposure. Full flight-log agreement for the target airframe remains unverified. [Elodin release](https://github.com/elodin-sys/elodin/releases/tag/v0.17.3) · [Upstream lockstep bridge](https://github.com/elodin-sys/ai-grand-prix/blob/13f9f9e3d5a3130f0ce0b65500d9f309cc1e11b2/ARCHITECTURE.md)
 
 ### Experimental three-aircraft heat
 
@@ -125,7 +124,7 @@ A2RL_ELODIN_TRACE=runs/trace.npy ...                                        # tr
 python -m tools.evaluate_state_estimation runs/trace.npy                    # detector, pose fit and filter over that flight
 ```
 
-On the two-lap teacher flight the camera and IMU estimate has a 0.07 m position RMSE, against 17.9 m for the IMU alone. It tolerates exposure and video-breakup changes. It diverges when the believed gate positions are off by 0.5 m or more, and it has not seen a real camera. The table and limits are in the [validation report](docs/simulator-validation.md).
+On the two-lap teacher flight the camera and IMU estimate has a 0.07 m position RMSE, against 17.9 m for the IMU alone. It tolerates exposure changes. It diverges when the believed gate positions are off by 0.5 m or more, and it has not seen a real camera. The table and limits are in the [validation report](docs/simulator-validation.md).
 
 `tools/record_flight_video.sh LABEL` flies the teacher in Elodin with Betaflight and writes `video/NN-LABEL/horizontal.mp4` and `vertical.mp4`: the RGB frame beside the detector's output, which sees only that RGB frame. The next free number is used for each run.
 

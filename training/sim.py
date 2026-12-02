@@ -41,7 +41,7 @@ def load_sim():
     lib.sim_create.restype = ct.c_void_p
     lib.sim_destroy.argtypes = [ct.c_void_p]
     lib.sim_destroy.restype = None
-    lib.sim_configure_scene.argtypes = [ct.c_void_p, ct.c_float, ct.c_float, ct.c_float, ct.c_uint32]
+    lib.sim_configure_scene.argtypes = [ct.c_void_p, ct.c_float, ct.c_float]
     lib.sim_configure_scene.restype = None
     lib.sim_set_flow_teacher.argtypes = [ct.c_void_p, ct.c_bool]
     lib.sim_set_flow_teacher.restype = None
@@ -69,7 +69,7 @@ def gate_count(lib):
 
 
 class CameraRenderer:
-    def __init__(self, lib, width, height, *, exposure=1., breakup=0., video_seed=1, mount_pitch=None):
+    def __init__(self, lib, width, height, *, exposure=1., mount_pitch=None):
         season2 = course_profile() == "2026-practice"
         self.mount_pitch = lib.sim_course_camera_tilt(season2) if mount_pitch is None else mount_pitch
         if not math.isfinite(self.mount_pitch) or not 0. <= self.mount_pitch < 90.:
@@ -80,7 +80,7 @@ class CameraRenderer:
         if not self.handle:
             raise ValueError("Unsupported camera resolution.")
         lib.sim_set_season2_course(self.handle, season2)
-        lib.sim_configure_scene(self.handle, self.mount_pitch, exposure, breakup, video_seed)
+        lib.sim_configure_scene(self.handle, self.mount_pitch, exposure)
 
     def place_gates(self, poses):
         function = self.lib.sim_set_gate_poses

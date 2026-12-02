@@ -187,15 +187,11 @@ pub unsafe extern "C" fn sim_configure_scene(
     env: *mut RenderScene,
     camera_tilt: f32,
     exposure: f32,
-    video_breakup: f32,
-    video_seed: u32,
 ) {
     let env = &mut *env;
     env.race = Race::grand_challenge_on(env.course);
     env.race.camera_tilt = camera_tilt;
     env.race.exposure = exposure;
-    env.race.video_breakup = video_breakup;
-    env.race.video_seed = video_seed;
     env.teacher = Teacher::new(&env.race, false).with_flow(env.flow_teacher);
 }
 
@@ -344,7 +340,7 @@ mod tests {
         poses[0][1] += 0.25;
         unsafe {
             sim_set_season2_course(env, true);
-            sim_configure_scene(env, 0., 1., 0., 1);
+            sim_configure_scene(env, 0., 1.);
             assert_eq!(sim_scene_segment(env, &previous, &current, 0), -1);
             assert!(sim_render_pose(env, &state, 1., nominal.as_mut_ptr()));
             assert!(sim_set_gate_poses(env, poses.as_ptr(), poses.len()));

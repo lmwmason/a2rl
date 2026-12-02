@@ -10,7 +10,6 @@ use parry3d::{
 };
 
 const VIDEO_CLOCK_HZ: usize = 240;
-const VIDEO_FRAME_HZ: usize = 30;
 
 pub const ARENA_MIN: Vec3 = Vec3::new(1., -1., 0.);
 pub const ARENA_MAX: Vec3 = Vec3::new(95., 27., 6.2);
@@ -279,8 +278,6 @@ pub struct Race {
     pub passed: usize,
     pub camera_tilt: f32,
     pub exposure: f32,
-    pub video_breakup: f32,
-    pub video_seed: u32,
     grand_challenge: bool,
 }
 
@@ -307,8 +304,6 @@ impl Race {
             passed: 0,
             camera_tilt: camera::mount_angle(course),
             exposure: 1.,
-            video_breakup: 0.,
-            video_seed: 1,
             grand_challenge: false,
         }
     }

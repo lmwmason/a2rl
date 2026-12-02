@@ -371,9 +371,7 @@ def main():
         telemetry = os.environ.get("A2RL_ELODIN_TELEMETRY")
         elodin_policy.camera = elodin_policy.CameraFeed(
             lib, Path(path).expanduser().resolve() if path else None, int(cfg.fpv_rate),
-            float(os.environ.get("A2RL_FPV_BREAKUP", "0")),
             float(os.environ.get("A2RL_FPV_EXPOSURE", "1")),
-            int(os.environ.get("A2RL_FPV_SEED", "1")),
             Path(dataset).expanduser().resolve() if dataset else None,
             mount_pitch=float(pitch_override) if pitch_override is not None else None,
             chase=os.environ.get("A2RL_ELODIN_CHASE") == "1",

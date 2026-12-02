@@ -18,7 +18,7 @@ from training import gate_detector as net  # noqa: E402
 from training.sim import CameraRenderer, load_sim  # noqa: E402
 
 LOW, HIGH = np.array([-.5, -1.5, .3]), np.array([25.5, 35., 6.])
-CONDITIONS = [(1., 0.), (.7, 0.), (1.3, 0.), (1., .35), (.8, .5)]  # exposure, video breakup
+CONDITIONS = [.7, .85, 1., 1.15, 1.3]  # exposure
 _renderers = None
 
 
@@ -45,7 +45,7 @@ def sample_pose(rng):
 def init_worker():
     global _renderers
     lib = load_sim()
-    _renderers = [CameraRenderer(lib, 480, 360, exposure=e, breakup=b, video_seed=i + 1) for i, (e, b) in enumerate(CONDITIONS)]
+    _renderers = [CameraRenderer(lib, 480, 360, exposure=e) for e in CONDITIONS]
 
 
 def render(job):

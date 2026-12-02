@@ -65,43 +65,6 @@ pub fn hall_bounds() -> [Vec3; 2] {
 
 pub struct Camera {
     rays: Vec<Vec3>,
-    width: usize,
-}
-
-fn hash(mut n: u32) -> u32 {
-    n ^= n >> 16;
-    n = n.wrapping_mul(0x7feb_352d);
-    n ^= n >> 15;
-    n = n.wrapping_mul(0x846c_a68b);
-    n ^ (n >> 16)
-}
-
-fn hdzero_breakup(image: &mut [u8], width: usize, tick: usize, seed: u32, strength: f32) {
-    let frame = (tick / (crate::VIDEO_CLOCK_HZ / crate::VIDEO_FRAME_HZ)) as u32;
-    let phase = hash(seed ^ (frame / 8));
-    let noise = strength.clamp(0., 1.) * (0.15 + 0.85 * (phase & 255) as f32 / 255.);
-    let frame_seed = hash(seed ^ frame.wrapping_mul(0x9e37_79b9));
-    for (index, pixel) in image.as_chunks_mut::<3>().0.iter_mut().enumerate() {
-        let x = (index % width) as u32;
-        let y = (index / width) as u32;
-        let cluster =
-            hash(phase ^ (x / 13).wrapping_mul(0x8da6_b343) ^ (y / 3).wrapping_mul(0xd816_3841));
-        let intensity = if cluster & 255 < (10. * noise) as u32 {
-            0.78
-        } else {
-            0.035
-        };
-        let sample = hash(frame_seed ^ index as u32);
-        if (sample & 0xffff) < (65535. * intensity * noise) as u32 {
-            *pixel = match (sample >> 16) & 7 {
-                0 | 1 => [15, 14, 21],
-                2 | 3 => [235, 241, 232],
-                4 => [195, 54, 196],
-                5 => [53, 226, 104],
-                _ => [112, 121, 134],
-            };
-        }
-    }
 }
 
 fn near_grid(value: f32, spacing: f32, tolerance: f32) -> bool {
@@ -183,7 +146,7 @@ impl Camera {
                 rays.push(Vec3::new(u * k, v * k, angle.cos()));
             }
         }
-        Self { rays, width }
+        Self { rays }
     }
 
     pub fn byte_len(&self) -> usize {
@@ -343,15 +306,6 @@ impl Camera {
                 .clamp(0., 255.) as u8;
             }
         }
-        if !chase && race.video_breakup > 0. {
-            hdzero_breakup(
-                image,
-                self.width,
-                race.ticks,
-                race.video_seed,
-                race.video_breakup,
-            );
-        }
     }
 }
 
@@ -407,19 +361,4 @@ mod tests {
         assert!(a.iter().zip(b).filter(|(x, y)| **x != *y).count() > a.len() / 4);
     }
 
-    #[test]
-    fn hdzero_errors_are_sparse_and_deterministic() {
-        let camera = Camera::new(160, 120);
-        let mut race = Race::default();
-        let mut clean = vec![0; camera.byte_len()];
-        let mut first = clean.clone();
-        let mut second = clean.clone();
-        camera.render(&race, &mut clean);
-        race.video_breakup = 0.8;
-        camera.render(&race, &mut first);
-        camera.render(&race, &mut second);
-        assert_eq!(first, second);
-        let changes = first.iter().zip(&clean).filter(|(a, b)| a != b).count();
-        assert!(changes > 0 && changes < clean.len() / 8);
-    }
 }

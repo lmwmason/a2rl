@@ -67,13 +67,13 @@ def rigid_state(update):
 
 class CameraFeed:
     """Render FPV camera frames from Elodin state."""
-    def __init__(self, lib, path, fps, breakup, exposure, seed, dataset=None, *, mount_pitch=None, chase=False,
+    def __init__(self, lib, path, fps, exposure, dataset=None, *, mount_pitch=None, chase=False,
                  telemetry=None, record_memory=False):
         from training.sim import CameraRenderer
 
         self.width, self.height = 480, 360
         self.env = CameraRenderer(lib, self.width, self.height,
-                                  exposure=exposure, breakup=breakup, video_seed=seed, mount_pitch=mount_pitch)
+                                  exposure=exposure, mount_pitch=mount_pitch)
         self.path, self.fps = path, fps
         # A2RL_ELODIN_GATE_VIEW=1 writes RGB (left) and the learned gate detector's output (right) into one video
         # frame. The detector (A2RL_GATE_DETECTOR=weights.pt) sees only the RGB frame. The simulator's gate mask
@@ -136,6 +136,14 @@ class CameraFeed:
                 found = probability > .5
                 self.gate_iou.append((found & truth).sum() / max((found | truth).sum(), 1) if truth.any() or found.any() else 1.)
                 shade = np.repeat((255 * probability).astype(np.uint8)[..., None], 3, axis=2)
+                if self.detector.outputs > 1:
+                    import cv2
+
+                    scale = image.shape[1] / gate_detector.INPUT[0]
+                    for corner, x, y, score in gate_detector.detect_corners(self.detector, image, .5):
+                        color = ((255, 60, 60), (60, 255, 60), (60, 60, 255), (255, 220, 0))[int(corner)] \
+                            if self.detector.outputs == 5 else (255, 80, 200)
+                        cv2.circle(shade, (int(x * scale), int(y * scale)), 5, color, 2)
                 frame = np.concatenate((image, shade), axis=1)
             self.encoder.stdin.write(frame.tobytes())
             if self.gate_view:
@@ -256,7 +264,7 @@ def configure_expert(lib, season2):
     handle = lib.sim_create(1, 1)
     lib.sim_set_season2_course(handle, season2)
     lib.sim_set_flow_teacher(handle, True)
-    lib.sim_configure_scene(handle, lib.sim_course_camera_tilt(season2), 1., 0., 1)
+    lib.sim_configure_scene(handle, lib.sim_course_camera_tilt(season2), 1.)
     atexit.register(lib.sim_destroy, handle)
     if pace := os.environ.get("A2RL_ELODIN_TEACHER_PACE"):
         lib.sim_set_teacher_pace.argtypes = [ct.c_void_p, ct.c_float]

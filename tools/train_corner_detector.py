@@ -49,13 +49,15 @@ def make_data(count, workers):
     return tuple(np.concatenate([p[k] for p in parts]) for k in range(3))
 
 
-def heatmaps(corners):
-    """Gaussian heatmaps (B, 4, H, W) from (B, gates, 4, 2) pixel corners, NaN where a corner is not labeled."""
+def heatmaps(corners, agnostic=False):
+    """Gaussian heatmaps (B, 4, H, W), or (B, 1, H, W) merged over corner ids, from (B, gates, 4, 2) pixel corners (NaN where
+    a corner is not labeled)."""
     width, height = net.INPUT
     xs, ys = torch.arange(width)[None, :], torch.arange(height)[:, None]
     px, py = corners[..., 0][..., None, None], corners[..., 1][..., None, None]
     g = torch.exp(-((xs - px) ** 2 + (ys - py) ** 2) / (2 * SIGMA ** 2))
-    return torch.nan_to_num(g, nan=0.).max(dim=1).values
+    heat = torch.nan_to_num(g, nan=0.).max(dim=1).values
+    return heat.max(dim=1, keepdim=True).values if agnostic else heat
 
 
 def corner_score(model, frames, corners, tolerance=3.):
@@ -71,7 +73,7 @@ def corner_score(model, frames, corners, tolerance=3.):
                 detected += len(peaks)
                 labeled += int(np.isfinite(truth[..., 0]).sum())
                 for corner, x, y, _ in peaks:
-                    candidates = truth[:, int(corner)]
+                    candidates = truth.reshape(-1, 2) if heat.shape[1] == 1 else truth[:, int(corner)]
                     candidates = candidates[np.isfinite(candidates[:, 0])]
                     if len(candidates):
                         distance = np.hypot(candidates[:, 0] - x, candidates[:, 1] - y).min()
@@ -81,7 +83,7 @@ def corner_score(model, frames, corners, tolerance=3.):
     return true_positive / max(detected, 1), true_positive / max(labeled, 1), float(np.mean(errors)) if errors else float("nan")
 
 
-def train(frames, masks, corners, epochs, out, init):
+def train(frames, masks, corners, epochs, out, init, agnostic=False):
     torch.set_num_threads(os.cpu_count())
     generator = torch.Generator().manual_seed(1)
     order = torch.randperm(len(frames), generator=generator)
@@ -89,7 +91,7 @@ def train(frames, masks, corners, epochs, out, init):
     train_index, val_index = order[:cut], order[cut:]
     x_all, m_all = net.to_tensor(frames), torch.from_numpy(masks).float().div(255.)
     c_all = torch.from_numpy(corners)
-    model = net.GateNet(outputs=5)
+    model = net.GateNet(outputs=2 if agnostic else 5)
     if init:
         state = torch.load(init, map_location="cpu")
         model.load_state_dict({k: v for k, v in state.items() if not k.startswith("head")}, strict=False)
@@ -106,7 +108,7 @@ def train(frames, masks, corners, epochs, out, init):
             batch = shuffled[i * 48:(i + 1) * 48]
             x = base.augment(x_all[batch], generator)
             logits = model(x)
-            mask_target, heat_target = m_all[batch], heatmaps(c_all[batch])
+            mask_target, heat_target = m_all[batch], heatmaps(c_all[batch], agnostic)
             probability = torch.sigmoid(logits[:, 0])
             dice = 1 - (2 * (probability * mask_target).sum() + 1) / (probability.sum() + mask_target.sum() + 1)
             mask_loss = torch.nn.functional.binary_cross_entropy_with_logits(
@@ -132,10 +134,12 @@ def main():
     parser.add_argument("--samples", type=int, default=12000)
     parser.add_argument("--epochs", type=int, default=5)
     parser.add_argument("--workers", type=int, default=10)
-    parser.add_argument("--init", type=Path, help="mask-only checkpoint to start from")
+    parser.add_argument("--init", type=Path, help="checkpoint whose shared layers and mask channel to start from")
+    parser.add_argument("--agnostic", action="store_true", help="one corner heatmap that does not name the corner")
+    parser.add_argument("--data", type=Path, help="reuse rendered samples from this .data.npz")
     args = parser.parse_args()
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    data = args.out.with_suffix(".data.npz")
+    data = args.data or args.out.with_suffix(".data.npz")
     if data.exists():
         loaded = np.load(data)
         frames, masks, corners = loaded["frames"], loaded["masks"], loaded["corners"]
@@ -145,7 +149,7 @@ def main():
         np.savez_compressed(data, frames=frames, masks=masks, corners=corners)
         print(f"rendered {len(frames)} samples in {time.time() - start:.0f} s; labeled corners per frame "
               f"{np.isfinite(corners[..., 0]).sum() / len(frames):.1f}", flush=True)
-    train(frames, masks, corners, args.epochs, args.out, args.init)
+    train(frames, masks, corners, args.epochs, args.out, args.init, args.agnostic)
 
 
 if __name__ == "__main__":

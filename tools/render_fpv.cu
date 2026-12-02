@@ -137,32 +137,7 @@ __device__ float3 trace(const Scene& s, const Pose& p, const uchar3* texture, fl
     return add(scale(color,fog),scale(make_float3(27.f,25.f,34.f),1.f-fog));
 }
 
-__device__ uint32_t hash(uint32_t n) {
-    n ^= n >> 16;
-    n *= 0x7feb352du;
-    n ^= n >> 15;
-    n *= 0x846ca68bu;
-    return n ^ (n >> 16);
-}
-
-__device__ uchar3 breakup(uchar3 pixel, int x, int y, int width, uint32_t frame, float strength) {
-    constexpr uint32_t seed = 1;
-    const uint32_t phase = hash(seed ^ (frame/8));
-    const float noise = strength*(0.15f+0.85f*float(phase&255u)/255.f);
-    const uint32_t cluster = hash(phase ^ (uint32_t(x/13)*0x8da6b343u) ^ (uint32_t(y/3)*0xd8163841u));
-    const float intensity = (cluster&255u) < uint32_t(10.f*noise) ? 0.78f : 0.035f;
-    const uint32_t sample = hash(hash(seed ^ (frame*0x9e3779b9u)) ^ uint32_t(y*width+x));
-    if ((sample&65535u) >= uint32_t(65535.f*intensity*noise)) return pixel;
-    switch ((sample>>16)&7u) {
-        case 0: case 1: return make_uchar3(15,14,21);
-        case 2: case 3: return make_uchar3(235,241,232);
-        case 4: return make_uchar3(195,54,196);
-        case 5: return make_uchar3(53,226,104);
-        default: return make_uchar3(112,121,134);
-    }
-}
-
-__global__ void render(Scene scene, Pose pose, const uchar3* texture, uchar3* out, uint32_t frame, float strength) {
+__global__ void render(Scene scene, Pose pose, const uchar3* texture, uchar3* out) {
     const int x = int(blockIdx.x)*int(blockDim.x)+int(threadIdx.x);
     const int y = int(blockIdx.y)*int(blockDim.y)+int(threadIdx.y);
     if (x >= scene.width || y >= scene.height) return;
@@ -172,16 +147,13 @@ __global__ void render(Scene scene, Pose pose, const uchar3* texture, uchar3* ou
             color = add(color,trace(scene,pose,texture,x+0.25f+0.5f*col,y+0.25f+0.5f*row));
         }
     }
-    const uchar3 pixel = make_uchar3(uint8_t(color.x*0.25f),uint8_t(color.y*0.25f),uint8_t(color.z*0.25f));
-    out[y*scene.width+x] = strength > 0.f ? breakup(pixel,x,y,scene.width,frame,strength) : pixel;
+    out[y*scene.width+x] = make_uchar3(uint8_t(color.x*0.25f),uint8_t(color.y*0.25f),uint8_t(color.z*0.25f));
 }
 } // namespace
 
 int main(int argc, char** argv) {
     try {
-        if (argc != 3 && argc != 4) throw std::runtime_error("Usage: render_fpv POSES GATE_RGB [HDZERO_STRENGTH]");
-        const float strength = argc == 4 ? std::strtof(argv[3],nullptr) : 0.f;
-        if (!(strength >= 0.f && strength <= 1.f)) throw std::runtime_error("Strength must be in [0,1]");
+        if (argc != 3) throw std::runtime_error("Usage: render_fpv POSES GATE_RGB");
         std::ifstream poses(argv[1]), input(argv[2], std::ios::binary);
         Scene scene{};
         int fps = 0;
@@ -213,7 +185,7 @@ int main(int argc, char** argv) {
             if (!read(poses,pose.right) || !read(poses,pose.up) || !read(poses,pose.forward)) {
                 throw std::runtime_error("Incomplete camera pose");
             }
-            render<<<grid,block>>>(scene,pose,gpu_texture,gpu_frame,static_cast<uint32_t>(frames),strength);
+            render<<<grid,block>>>(scene,pose,gpu_texture,gpu_frame);
             check(cudaGetLastError());
             check(cudaMemcpy(frame.data(),gpu_frame,frame.size()*sizeof(uchar3),cudaMemcpyDeviceToHost));
             if (std::fwrite(frame.data(),sizeof(uchar3),frame.size(),stdout) != frame.size()) {

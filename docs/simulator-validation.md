@@ -119,7 +119,7 @@ With it, Elodin + Betaflight SITL on a CPU-only host cleared 24 gates with no co
 
 ## RGB-only gate perception and state estimation
 
-The simulator's gate geometry labels and scores the detector. At run time the detector sees the 160 x 120 RGB frame only.
+The simulator's gate geometry labels and scores the detector. At run time the detector sees the 160 x 120 RGB frame only. The renderer has no video-link degradation, rolling shutter or motion blur; only exposure is varied.
 
 | Stage | Result |
 | --- | --- |
@@ -135,8 +135,8 @@ flight (31 s, noisy simulated IMU, frames rendered from the true state):
 | --- | --- | --- | --- | --- |
 | IMU only | 17.9 m | 1.60 m/s | 3.7 deg | 38.5 m |
 | Camera and IMU | 0.07 m | 0.13 m/s | 0.99 deg | 0.24 m |
-| Exposure 0.7 and video breakup 0.35 | 0.07 m | 0.13 m/s | 0.90 deg | 0.26 m |
-| Exposure 1.3 and video breakup 0.5 | 0.14 m | 0.16 m/s | 1.03 deg | 0.64 m |
+| Exposure 0.7 | 0.09 m | 0.16 m/s | 1.06 deg | 0.31 m |
+| Exposure 1.3 | 0.10 m | 0.15 m/s | 0.98 deg | 0.45 m |
 | Believed gate positions off by 0.2 m and 2 deg | 0.36 m | 0.43 m/s | 1.60 deg | 0.95 m |
 | Believed gate positions off by 0.5 m and 5 deg | 21 m, diverged | 4.6 m/s | 14.9 deg | 65 m |
 

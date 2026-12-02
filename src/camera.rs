@@ -355,6 +355,40 @@ impl Camera {
     }
 }
 
+impl Camera {
+    /// Gate frames only: the next target in green, the other gates white, everything else black.
+    pub fn render_gate_mask(&self, race: &Race, target: usize, image: &mut [u8]) {
+        let bars = race.course.gate_bars();
+        let [sensor, right, up, forward] = camera_pose(race);
+        let gates: Vec<_> = race
+            .gate_frames()
+            .map(|&gate| {
+                let delta = gate.center - sensor;
+                (gate, delta, gate.basis(-delta), (delta.length_squared() - 4.).max(0.).sqrt())
+            })
+            .collect();
+        for (pixel, ray) in image.as_chunks_mut::<3>().0.iter_mut().zip(&self.rays) {
+            let direction = right * ray.x + up * ray.y + forward * ray.z;
+            let mut distance = 200.;
+            let mut color = [0; 3];
+            for (index, &(gate, delta, origin, threshold)) in gates.iter().enumerate() {
+                if delta.dot(direction) < threshold {
+                    continue;
+                }
+                let local = gate.basis(direction);
+                for &(min, max) in bars {
+                    let Some(hit) = ray_box(origin, local, min, max, 0.015, distance) else {
+                        continue;
+                    };
+                    color = if index == target { [64, 255, 96] } else { [235, 235, 235] };
+                    distance = hit;
+                }
+            }
+            *pixel = color;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

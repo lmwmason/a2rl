@@ -75,6 +75,14 @@ class CameraFeed:
         self.env = CameraRenderer(lib, self.width, self.height,
                                   exposure=exposure, breakup=breakup, video_seed=seed, mount_pitch=mount_pitch)
         self.path, self.fps = path, fps
+        # A2RL_ELODIN_GATE_VIEW=1 writes RGB (left) and the learned gate detector's output (right) into one video
+        # frame. The detector (A2RL_GATE_DETECTOR=weights.pt) sees only the RGB frame. The simulator's gate mask
+        # is used afterwards to score it (IoU) and never appears in the video.
+        self.gate_view = os.environ.get("A2RL_ELODIN_GATE_VIEW") == "1"
+        self.video_width = self.width * (2 if self.gate_view else 1)
+        self.detector = None
+        self.gate_iou = []
+        self.stacked_encoder = None  # the same pair stacked vertically, written beside the side-by-side video
         self.encoder = None
         self.chase = CameraRenderer(lib, self.width, self.height) if path and chase else None
         self.chase_path = path.with_name(path.stem + "-chase.mp4") if self.chase else None
@@ -114,15 +122,35 @@ class CameraFeed:
                 if self.chase is not None:
                     self.chase_worker = Thread(target=self.write_chase, daemon=True)
                     self.chase_worker.start()
-            self.encoder.stdin.write(image.tobytes())
+            frame = image
+            if self.gate_view:
+                from training import gate_detector
+
+                if self.detector is None:
+                    import torch
+
+                    torch.set_num_threads(2)
+                    self.detector = gate_detector.load(os.environ["A2RL_GATE_DETECTOR"])
+                probability = gate_detector.detect(self.detector, image)
+                truth = self.env.render_gate_mask(state, 10 ** 6)[..., 0] > 0
+                found = probability > .5
+                self.gate_iou.append((found & truth).sum() / max((found | truth).sum(), 1) if truth.any() or found.any() else 1.)
+                shade = np.repeat((255 * probability).astype(np.uint8)[..., None], 3, axis=2)
+                frame = np.concatenate((image, shade), axis=1)
+            self.encoder.stdin.write(frame.tobytes())
+            if self.gate_view:
+                if self.stacked_encoder is None:
+                    self.stacked_encoder = self.open_encoder(self.path.with_name(self.path.stem + "-stacked.mp4"),
+                                                             self.width, self.height * 2)
+                self.stacked_encoder.stdin.write(np.concatenate((image, shade), axis=0).tobytes())
             if self.chase_queue is not None:
                 self.chase_queue.put((state, sensors.t, tuple(peer_positions)))
         return image
 
-    def open_encoder(self, path):
+    def open_encoder(self, path, width=None, height=None):
         return subprocess.Popen([
             "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-f", "rawvideo",
-            "-pix_fmt", "rgb24", "-s", f"{self.width}x{self.height}", "-r", str(self.fps), "-i", "pipe:0",
+            "-pix_fmt", "rgb24", "-s", f"{width or self.video_width}x{height or self.height}", "-r", str(self.fps), "-i", "pipe:0",
             "-c:v", "libx264", "-threads", "2", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(path),
         ], stdin=subprocess.PIPE)
 
@@ -196,6 +224,10 @@ class CameraFeed:
                 self.encoder.stdin.close()
                 if self.encoder.wait():
                     raise RuntimeError("FFmpeg could not write the FPV replay.")
+            if self.stacked_encoder is not None:
+                self.stacked_encoder.stdin.close()
+                if self.stacked_encoder.wait():
+                    raise RuntimeError("FFmpeg could not write the stacked replay.")
             if self.chase_worker is not None:
                 self.chase_worker.join()
                 if self.chase_failure is not None:
@@ -205,6 +237,11 @@ class CameraFeed:
                     "sample_rate": self.fps, "actions": self.actions,
                 }, separators=(",", ":")) + "\n")
                 print(f"[A2RL] FPV replay: {len(self.actions)} frames written to {self.path}", flush=True)
+                if self.gate_iou:
+                    self.path.with_suffix(".gate-iou.json").write_text(json.dumps({
+                        "frames": len(self.gate_iou), "mean_iou": float(np.mean(self.gate_iou)),
+                        "per_frame": [float(x) for x in self.gate_iou]}) + "\n")
+                    print(f"[A2RL] Gate detector mean IoU on this flight: {np.mean(self.gate_iou):.3f}", flush=True)
             self.save_telemetry()
         finally:
             if self.chase_worker is not None:
@@ -267,8 +304,20 @@ def policy_observation(image, update):
     return frame, inertial
 
 
+trace = []
+
+
+def record_trace(update):
+    """A2RL_ELODIN_TRACE=path.npy keeps true state and IMU at every tick: t, position, velocity, xyzw, gyro, accel."""
+    if not trace:
+        atexit.register(lambda: np.save(os.environ["A2RL_ELODIN_TRACE"], np.asarray(trace, np.float64)))
+    trace.append([update.t, *rigid_state(update), *update.accel])
+
+
 def autopilot(update):
     global last_command, heat_sample, peer_positions, peer_contact, heat_failure, heat_airborne, heat_epoch
+    if os.environ.get("A2RL_ELODIN_TRACE"):
+        record_trace(update)
     if heat is not None:
         sample = int(update.t * control_rate + 1e-6)
         if sample != heat_sample:
@@ -303,6 +352,29 @@ def autopilot(update):
     return last_command
 
 
+step_log = []
+
+
+def step_test(update, amplitude=.25, pulse=.2, gap=.4):
+    """Stick pulses on roll, pitch and yaw after a short climb, logged at every tick (A2RL_ELODIN_STEP_TEST=path.npy)."""
+    if not step_log:
+        atexit.register(lambda: np.save(os.environ["A2RL_ELODIN_STEP_TEST"], np.asarray(step_log, np.float64)))
+    t = update.t - heat_arm_time - .25
+    axes, sign = [(1, 1), (2, 1), (0, 1), (1, -1), (2, -1), (0, -1)], 0
+    sticks = np.zeros(3)  # roll, pitch, yaw
+    start = 1.0
+    if t >= start:
+        index = int((t - start) / (pulse + gap))
+        if index < len(axes) * 2 and (t - start) % (pulse + gap) < pulse:
+            axis, sign = axes[index % len(axes)]
+            sticks[axis] = sign * amplitude
+    throttle = hover + (.03 if t < .5 else .0)
+    command = RCCommand(arm=1800, throttle=round(1000 + throttle * 1000), roll=round(1500 + 500 * sticks[0]),
+                        pitch=round(1500 + 500 * sticks[1]), yaw=round(1500 + 500 * sticks[2]))
+    step_log.append([update.t, *sticks, throttle, *update.gyro, *update.accel, *update.world_pos[:4]])
+    return command
+
+
 def choose_command(update, image, ended):
     global pilot, policy_steps, frames, imu, held, last_expert_sample, reference_command
     global student_influence_frames, reduced_assistance_frames, handoff_frames, intervention_ticks
@@ -318,6 +390,8 @@ def choose_command(update, image, ended):
             held = expert(update)
             last_expert_sample = sample
         return held
+    if os.environ.get("A2RL_ELODIN_STEP_TEST"):
+        return step_test(update)
     path = os.environ.get("A2RL_ELODIN_POLICY")
     if not path:
         # Short, explicit integration smoke test. No racing score is expected.

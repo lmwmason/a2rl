@@ -51,6 +51,9 @@ def load_sim():
     if hasattr(lib, "sim_render_pose"):
         lib.sim_render_pose.argtypes = [ct.c_void_p, FLOAT_POINTER, ct.c_double, ct.c_void_p]
         lib.sim_render_pose.restype = ct.c_bool
+    if hasattr(lib, "sim_render_gate_mask"):
+        lib.sim_render_gate_mask.argtypes = [ct.c_void_p, FLOAT_POINTER, ct.c_size_t, ct.c_void_p]
+        lib.sim_render_gate_mask.restype = ct.c_bool
     for render in (lib.sim_render_heat_pose, lib.sim_render_chase_pose):
         render.argtypes = [ct.c_void_p, FLOAT_POINTER, ct.c_double, FLOAT_POINTER, ct.c_size_t, ct.c_void_p]
         render.restype = ct.c_bool
@@ -103,6 +106,15 @@ class CameraRenderer:
         if not valid:
             raise ValueError("Expected finite pose and opponent positions.")
         return self.image
+
+    def render_gate_mask(self, state, target):
+        """Gate frames only, with gate index `target` highlighted. Returns a separate RGB buffer."""
+        pose = np.ascontiguousarray(state, dtype=np.float32)
+        mask = np.empty_like(self.image)
+        if pose.shape != (13,) or not self.lib.sim_render_gate_mask(
+                self.handle, pose.ctypes.data_as(FLOAT_POINTER), target, mask.ctypes.data):
+            raise ValueError("Expected a finite position, velocity, quaternion and body rates.")
+        return mask
 
     def close(self):
         if self.handle:

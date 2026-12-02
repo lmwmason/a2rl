@@ -55,7 +55,7 @@ Set `A2RL_COURSE=2026-practice` to use the 2026 race reconstruction. The horizon
 
 ![Gate centers and crossing directions for the reconstructed 2026 course](docs/screenshots/a2rl-2026-race-plan.png)
 
-The [airframe profile](assets/a2rl-2025-airframe.toml) describes the 966 g aircraft, inertia, motor response, and drag fit used in this project. Set `A2RL_AIRFRAME` to a measured replacement profile as data becomes available. The original Rust fisheye renderer produces FPV from Elodin's time-stamped position and attitude. The recorded 480 × 360 video and the policy's 96 × 72 RGB images derive from the same frames. The renderer keeps the floor, curtain walls, ceiling lights, and optional HDZero-style breakup. The Elodin editor can separately show its pinhole preview with `A2RL_ELODIN_PREVIEW=1`. Firmware rates and hardware for the entry year still require their own measurements.
+The [airframe profile](assets/a2rl-2025-airframe.toml) describes the 966 g aircraft, inertia, motor response, and drag fit used in this project. Set `A2RL_AIRFRAME` to a measured replacement profile as data becomes available. The default profile follows the MonoRace logs, including a yaw authority the hand-tuned teacher cannot fly. Use `assets/a2rl-2025-airframe-teacher.toml` for teacher demonstrations, and `python -m tools.make_airframe_variant SEED OUT.toml` for randomized plants. The original Rust fisheye renderer produces FPV from Elodin's time-stamped position and attitude. The recorded 480 × 360 video and the policy's 96 × 72 RGB images derive from the same frames. The renderer keeps the floor, curtain walls, ceiling lights, and optional HDZero-style breakup. The Elodin editor can separately show its pinhole preview with `A2RL_ELODIN_PREVIEW=1`. Firmware rates and hardware for the entry year still require their own measurements.
 
 Build the Rust library and set up the external Elodin harness. The harness commit and Elodin release below pin the bridge and camera API. Install Git LFS before cloning to retrieve its visual assets.
 
@@ -108,6 +108,26 @@ python -m training.imitate --device cuda --imu --stack 8 \
   --real runs/mck/train/*.npz --held-out runs/mck/holdout/flight-15p-trackRATM.npz \
   --sim runs/elodin/teacher.npz --out runs/elodin-imitation
 ```
+
+## Plant identification
+
+The default airframe profile is identified from recorded flights, and `tests/test_plant_profile.py` keeps it consistent with those fits. `tools/identify_rotor_moments.py` fits roll, pitch and yaw authority, rate damping and speed-dependent moments on the MonoRace logs with two flights held out. `tools/identify_plant.py` fits motor lag, drive curve, drag and rotor torques by matching 0.3 s open-loop rollouts on TII Racing flights (`tools/fetch_tii_logs.py` extracts them). Over the fast race flights, velocity follows the log to 0.3–0.4 m/s, and body rates are approximate. Details, errors and open questions are in the [validation report](docs/simulator-validation.md).
+
+## Gate perception and state estimation
+
+A small U-Net (`training/gate_detector.py`, weights in `assets/gate-detector.pt`) finds the gate frames and the four inner corners from the 160 × 120 RGB frame alone. The simulator's gate geometry only labels and scores it. `training/gate_pose.py` matches the detected corners to the known gate map and fits the camera pose through the fisheye model. `training/state_estimator.py` fuses that pose with the IMU in an error-state Kalman filter.
+
+```bash
+python -m tools.train_gate_detector runs/gate-detector/gatenet.pt          # gate-frame mask
+python -m tools.train_corner_detector runs/gate-detector/gatenet-corners.pt \
+  --init runs/gate-detector/gatenet.pt                                      # adds the corner heatmaps
+A2RL_ELODIN_TRACE=runs/trace.npy ...                                        # true state and IMU at every tick of an Elodin run
+python -m tools.evaluate_state_estimation runs/trace.npy                    # detector, pose fit and filter over that flight
+```
+
+On the two-lap teacher flight the camera and IMU estimate has a 0.07 m position RMSE, against 17.9 m for the IMU alone. It tolerates exposure and video-breakup changes. It diverges when the believed gate positions are off by 0.5 m or more, and it has not seen a real camera. The table and limits are in the [validation report](docs/simulator-validation.md).
+
+`tools/record_flight_video.sh LABEL` flies the teacher in Elodin with Betaflight and writes `video/NN-LABEL/horizontal.mp4` and `vertical.mp4`: the RGB frame beside the detector's output, which sees only that RGB frame. The next free number is used for each run.
 
 ## Train and evaluate
 
@@ -182,3 +202,5 @@ cargo test
 cargo build --release --lib --no-default-features
 python -m unittest discover -s tests -v
 ```
+
+The tests that read the MonoRace logs skip themselves when `runs/monorace` is absent.

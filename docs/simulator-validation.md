@@ -51,6 +51,99 @@ In a deterministic Rust screening sweep, 169 of 1,201 variants completed the cou
 
 Betaflight SITL runs its Acro rate controller and mixer and supplies motor outputs to Elodin. The published measurements cover propulsion and drag under the recorded inputs. To establish controller fidelity on the intended airframe, compare firmware-in-the-loop command timing and body-rate response, then compare RPM, full trajectories, and gate clearances on held-out runs from that airframe. Report the learned pilot's completion rate separately from the state-driven teacher.
 
+## Plant identification from flight logs
+
+Two datasets, two jobs. The MonoRace logs (A2RL airframe: rotor speed, gyro, IMU, EKF) fix the airframe values.
+The TII Racing v3 piloted flights (500 Hz motor outputs, battery voltage, mocap pose and velocity; a different 5-inch
+quad) test the model structure end to end against open-loop rollouts.
+
+### A2RL airframe from MonoRace logs
+
+`tools/identify_rotor_moments.py` regresses 50 ms gyro changes on rotor speeds, body velocity and rate damping (Log 8
+for fitting, Logs 5 and 7 held out). `tests/test_plant_profile.py` ties `assets/a2rl-2025-airframe.toml` to these fits
+and to the Rust teacher's rotor limit.
+
+| Quantity | Before | Now | Evidence |
+| --- | --- | --- | --- |
+| Full-throttle rotor speed | 3,100 rad/s | 3,400 rad/s | 3,300–3,480 rad/s in all three logs, sagging with the battery |
+| Roll / pitch torque per rotor thrust | 4.37e-5 / 4.14e-5 | 3.78e-5 / 1.66e-5 (arm scale 0.87 / 0.40) | Held-out R2 0.77–0.81 roll, 0.61–0.80 pitch, slope 0.88–1.01 |
+| Roll / pitch rate damping | 0.56 / 0.53 per s | 4.2 / 1.9 per s | Same fit. Without the damping and velocity terms the arm scales come out 0.61 / 0.37, biased low |
+| Speed-dependent roll and pitch moments | none | body velocity and velocity x rotor speed terms | Roll R2 0.67 to 0.77–0.81 on the held-out logs |
+| Yaw torque per rotor thrust | 0.016 m | 0.0016 m | Windowed fits 0.0016–0.0023 m. Predicting 300 ms of yaw rate from rotor speeds is 3–4x worse at 0.016 m than holding the rate |
+| Rotor inertia (yaw reaction) | none | 1.2e-6 kg m² | 1.0–1.4e-6 across four segments |
+| Motor time constant | 30 ms | 10 ms rising, 16 ms falling | The rotor-speed slew of the MonoRace logs bounds it from above (17–20 / 25–30 ms; no motor command in the logs). The TII race-flight fit gives 8 / 12.5 ms |
+
+The yaw fits are weak (R2 0.2). Not modeled: battery sag within a run (`tools/make_airframe_variant.py` randomizes the
+limit over 3,283–3,470 rad/s), the command-to-thrust curve of this airframe's Betaflight configuration (the logs hold
+rotor speeds, not commands), and ground effect.
+
+### Open-loop rollouts on TII Racing flights
+
+`tools/fetch_tii_logs.py` extracts the 500 Hz columns of TII flights from the CC BY 4.0 release (about 25 MB each) and
+`tools/identify_plant.py` fits motor lag, drive curve, battery exponent, thrust, drag, inflow, rotor torques and
+speed-dependent moments by matching 0.3 s open-loop rollouts. The model sees only motor outputs and battery voltage
+(plus the logged attitude for the translational part). Because the target is fast flight, the fit that counts trains on
+the race-track flights 13p, 14p and 17p (up to 20 m/s) and is tested on 15p, 16p and 18p, binned by mean speed.
+Errors are the norm over the three axes, averaged over windows, against holding the initial value:
+
+| Mean speed | Windows | Velocity error, m/s | Initial velocity held | Body-rate error, rad/s | Initial rate held |
+| --- | --- | --- | --- | --- | --- |
+| 0–5 m/s | 31 | 0.31 | 1.42 | 1.18 | 0.78 |
+| 5–10 m/s | 145 | 0.32 | 5.95 | 1.42 | 1.96 |
+| 10–15 m/s | 118 | 0.38 | 5.06 | 1.87 | 4.84 |
+| 15–20 m/s | 59 | 0.38 | 2.44 | 1.57 | 4.88 |
+
+Velocity follows the log to about 0.3–0.4 m/s at every speed, a tenth to a sixth of the hold baseline at 5 m/s and
+above. Body rates improve to a third of the baseline above 10 m/s, to 70% at 5–10 m/s and are worse than holding the
+rate below 5 m/s, where the rates barely change. Fitting on the mixed set of race, ellipse and lemniscate flights gives
+the same fast-bin errors (0.37–0.39 m/s, 1.62–1.91 rad/s), so the remaining body-rate error is a limit of the model
+structure, not of the training mix. The identified time constants move between fits (rise 6.5–8.3 ms, fall 12.5–22.6 ms),
+so they are not well determined. The plant does not reproduce the logged body rates exactly; treat them as approximate.
+
+### Betaflight rate loop in the harness
+
+Stick pulses of 0.25 on a hovering Elodin + Betaflight SITL (`A2RL_ELODIN_STEP_TEST=path.npy`, logged at 1 kHz) give a
+body-rate response of 6.1–6.8 rad/s per unit stick. With the preset's PID (P 12, I 22, D 0) the roll rate reaches 63%
+in 38–50 ms and the pitch rate in 63–95 ms. That is slower than a typical racing tune, and raising P, I and D
+(25/35/8, 40/50/18, TII's 63–75/67–81/46–47) made the loop leave the arena a few seconds after take-off, with and
+without the speed-dependent moments and with the original damping. The cause is not found. Until it is, treat the
+preset's rate response as slow and the real Betaflight tune of the target drone as unknown.
+
+### Teacher
+
+The hand-tuned teacher and the Betaflight preset were built for the old yaw authority. On the identified plant the
+teacher makes contact after 2–3 gates, and scaling the yaw PID (P 45–90, I 30–60) did not help.
+`assets/a2rl-2025-airframe-teacher.toml` keeps yaw 0.016 m with symmetric 30 ms lag and every other change above.
+With it, Elodin + Betaflight SITL on a CPU-only host cleared 24 gates with no contact from three starts (centre and
+±3 cm): 29.597, 29.658 and 29.465 s. Demonstrations from that profile are optimistic in yaw.
+
+## RGB-only gate perception and state estimation
+
+The simulator's gate geometry labels and scores the detector. At run time the detector sees the 160 x 120 RGB frame only.
+
+| Stage | Result |
+| --- | --- |
+| Gate-frame mask (`training/gate_detector.py`, 16-32-64 channel U-Net) | Validation IoU 0.967 on 12,000 random poses around the course. IoU 0.948 averaged over the 959 frames of a full teacher flight |
+| Corner heatmaps, four inner corners per gate | 0.78 px mean error at 160 x 120. Recall 0.87 and precision 0.42 at threshold 0.3 (0.85 and 0.50 at 0.5). Most false detections have the right position and the wrong corner id, because the id of a corner seen from behind or edge-on is ambiguous |
+| Gate pose from corners (`training/gate_pose.py`) | Detections are matched to the nearest projected map corner of any id, then refined by a fisheye reprojection fit. From a start 0.52 m and 3 degrees off, the median error is 0.26 m and 1.9 degrees (p90 1.0 m and 6 degrees), with the worst frames showing one distant gate |
+| Kalman filter (`training/state_estimator.py`) | IMU at 1 kHz, camera pose at 30 Hz with the fit's covariance |
+
+`python -m tools.evaluate_state_estimation trace.npy` runs the detector, pose fit and filter over a recorded flight. On the two-lap teacher
+flight (31 s, noisy simulated IMU, frames rendered from the true state):
+
+| Condition | Position RMSE | Velocity RMSE | Attitude RMSE | Largest position error |
+| --- | --- | --- | --- | --- |
+| IMU only | 17.9 m | 1.60 m/s | 3.7 deg | 38.5 m |
+| Camera and IMU | 0.07 m | 0.13 m/s | 0.99 deg | 0.24 m |
+| Exposure 0.7 and video breakup 0.35 | 0.07 m | 0.13 m/s | 0.90 deg | 0.26 m |
+| Exposure 1.3 and video breakup 0.5 | 0.14 m | 0.16 m/s | 1.03 deg | 0.64 m |
+| Believed gate positions off by 0.2 m and 2 deg | 0.36 m | 0.43 m/s | 1.60 deg | 0.95 m |
+| Believed gate positions off by 0.5 m and 5 deg | 21 m, diverged | 4.6 m/s | 14.9 deg | 65 m |
+
+Limits. The detector is trained on the simulator's renderer only, and nothing here has seen a real camera. Camera latency is not
+modeled. The filter assumes the gate map is known to better than about 0.3 m and loses track beyond that, so a real course needs a
+map-uncertainty-aware association, or an online map correction, before this estimate can feed a controller.
+
 ## Reproduce the measurements
 
 ```bash

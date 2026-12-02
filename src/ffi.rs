@@ -297,6 +297,22 @@ unsafe fn render_pose(
 }
 
 #[no_mangle]
+pub unsafe extern "C" fn sim_render_gate_mask(
+    env: *mut RenderScene,
+    state: *const [f32; 13],
+    target: usize,
+    image: *mut u8,
+) -> bool {
+    let env = &mut *env;
+    if !env.race.drone.set_rigid_state(*state) {
+        return false;
+    }
+    let image = std::slice::from_raw_parts_mut(image, env.camera.byte_len());
+    env.camera.render_gate_mask(&env.race, target, image);
+    true
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn sim_external_expert_action(
     env: *mut RenderScene,
     state: *const [f32; 13],

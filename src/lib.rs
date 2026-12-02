@@ -21,7 +21,8 @@ pub const MASS_KG: f32 = 0.966;
 pub const HOVER: f32 = MASS_KG * GRAVITY / (4. * KT * RPM_RAD_MAX * RPM_RAD_MAX);
 pub const HOVER_STICK: f32 = 2. * HOVER - 1.;
 const KT: f32 = 1.436723e-6;
-const RPM_RAD_MAX: f32 = 3100.;
+// Must match motor_limit_rad_s in assets/a2rl-2025-airframe.toml (tests/test_plant_profile.py).
+const RPM_RAD_MAX: f32 = 3400.;
 const RADIUS: f32 = 0.205;
 // Fit on the first airborne segment of MonoRace Log 8. Logs 5 and 7 are held out.
 const LINEAR_DRAG: Vec3 = Vec3::new(0.3935197, 0.7070415, 0.);

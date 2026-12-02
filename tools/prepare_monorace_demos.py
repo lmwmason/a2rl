@@ -6,11 +6,15 @@ import json
 from pathlib import Path
 import struct
 import time
+import tomllib
 from urllib.request import Request, urlopen
 import zlib
 
 import numpy as np
 from PIL import Image
+
+with (Path(__file__).resolve().parents[1] / "assets/a2rl-2025-airframe.toml").open("rb") as _airframe:
+    MOTOR_LIMIT = tomllib.load(_airframe)["motor_limit_rad_s"]
 
 DATASET = "https://doi.org/10.4121/039abd82-094c-4c93-baa1-e7446f562e0e"
 ARCHIVE = ("https://data.4tu.nl/file/039abd82-094c-4c93-baa1-e7446f562e0e/"
@@ -104,7 +108,7 @@ def proxy_actions(imu, stamps):
             rows.append([np.nan] * 4)
             continue
         p, q, r = rates  # Original body axes forward-right-down.
-        throttle = np.mean(motors ** 2) / 3100.0**2
+        throttle = np.mean(motors ** 2) / MOTOR_LIMIT**2
         rows.append([r / 3.4, 2. * throttle - 1., p / 5.5, -q / 5.5])
     return np.asarray(rows, np.float32)
 

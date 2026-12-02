@@ -2,13 +2,34 @@ name = "A2RL 2025 Grand Challenge reference quad"
 mass_kg = 0.966
 inertia_kg_m2 = [0.0036, 0.0038, 0.0062]
 motor_arm_m = 0.155
-motor_limit_rad_s = 3100.0
+# Full-throttle rotor speed in MonoRace Logs 5, 7 and 8 is 3300-3480 rad/s, sagging with the battery.
+motor_limit_rad_s = 3400.0
 motor_time_constant_s = 0.030
+# Rise and fall time constants. The fastest rotor-speed slew in Logs 5, 7 and 8 bounds them from above (17-20 ms
+# rising, 25-30 ms falling; the logs have no motor command). The race-flight fit on TII Racing gives 8 and 12.5 ms.
+# Values between the two: slower motors would also cap the stable Betaflight rate gains far below real tunes.
+motor_time_constant_up_s = 0.010
+motor_time_constant_down_s = 0.016
+# Prop and bell inertia from the yaw reaction to rotor acceleration: 1.0-1.4e-6 kg m^2 across all four segments.
+rotor_inertia_kg_m2 = 1.2e-6
+# Roll and pitch torque per rotor thrust relative to the geometric arm, from tools/identify_rotor_moments.py on Log 8
+# with Logs 5 and 7 held out: 3.78e-5 and 1.66e-5 rad/s^2 per (rad/s)^2 against 4.37e-5 and 4.14e-5 implied by the
+# arm and inertia below. Fits without the damping and velocity terms below biased these low (0.61 and 0.37).
+torque_arm_scale = [0.87, 0.40]
+# Speed-dependent angular acceleration in the body frame (forward, left, up), rad/s^2 per m/s, for roll then pitch:
+# one term in body velocity and one scaled by the mean rotor speed fraction. Held-out R2 0.77-0.81 and 0.61-0.80.
+moment_velocity = [[0.52, 2.54, -1.0], [-0.56, -0.71, 2.44]]
+moment_velocity_speed = [[-1.52, 1.48, 2.35], [0.18, 1.28, -3.29]]
 motor_thrust_coefficient = 0.000001436723
-motor_yaw_torque_m = 0.016
+# Steady yaw torque per rotor thrust, against 0.016 before. Windowed fits on four log segments give
+# 0.0016-0.0023 m, and predicting 300 ms of yaw rate from logged rotor speeds is best at 0-0.0016 m
+# (0.005 m is worse than holding the yaw rate constant, 0.016 m is 3-4x worse). The legacy teacher cannot fly
+# this plant; use assets/a2rl-2025-airframe-teacher.toml for it.
+motor_yaw_torque_m = 0.0016
 linear_drag = [0.3935197, 0.7070415, 0.0]
 quadratic_drag = [0.002257, 0.0, 0.0]
-angular_drag = [0.002, 0.002, 0.003]
+# Roll and pitch rate damping of 4.2 and 1.9 per second times inertia; yaw is not identified.
+angular_drag = [0.0152, 0.0073, 0.003]
 camera_width = 820
 camera_height = 616
 camera_vertical_fov_deg = 115.0

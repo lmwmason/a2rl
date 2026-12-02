@@ -24,25 +24,35 @@ def configure_plant(physics, profile):
 
     def motor_system(config):
         maximum = config.motor_max_thrust
-        alpha = 1. - jnp.exp(-config.dt / config.motor_time_constant)
+        tau_up, tau_down = (profile.get(key, config.motor_time_constant) for key in
+                            ("motor_time_constant_up_s", "motor_time_constant_down_s"))
+        alpha_up, alpha_down = (1. - jnp.exp(-config.dt / tau) for tau in (tau_up, tau_down))
 
         @el.map
         def actuate(command: physics.MotorCommand, previous: physics.MotorThrust) -> physics.MotorThrust:
             # Apply first-order lag in rotor speed, then use the calibrated squared-speed law.
             speed = jnp.sqrt(jnp.maximum(previous / maximum, 0.))
             target = jnp.sqrt(jnp.clip(command, 0., 1.))
+            alpha = jnp.where(target > speed, alpha_up, alpha_down)
             return maximum * (speed + alpha * (target - speed)) ** 2
 
         return actuate
 
     def thrust_system(config):
-        torque_arms = jnp.array(config.motor_torque_axes)
+        torque_arms = jnp.array(config.motor_torque_axes) * jnp.array([*profile.get("torque_arm_scale", [1., 1.]), 1.])
         spin = jnp.array(config.motor_spin_directions)
         coefficient = profile["motor_thrust_coefficient"]
         rotor_limit = profile["motor_limit_rad_s"]
+        rotor_inertia = profile.get("rotor_inertia_kg_m2", 0.)
+        inertia = jnp.array(profile["inertia_kg_m2"][:2])
+        moment_v = jnp.array(profile.get("moment_velocity", [[0.] * 3] * 2))
+        moment_vs = jnp.array(profile.get("moment_velocity_speed", [[0.] * 3] * 2))
+        tau_up, tau_down = (profile.get(key, config.motor_time_constant) for key in
+                            ("motor_time_constant_up_s", "motor_time_constant_down_s"))
 
         @el.map
-        def thrust(nominal: physics.MotorThrust, pose: el.WorldPos, motion: el.WorldVel) -> physics.BodyThrust:
+        def thrust(nominal: physics.MotorThrust, command: physics.MotorCommand, pose: el.WorldPos,
+                   motion: el.WorldVel) -> physics.BodyThrust:
             v = pose.angular().inverse() @ motion.linear()
             speed = rotor_limit * jnp.sqrt(jnp.maximum(nominal / config.motor_max_thrust, 0.)).mean()
             tip = jnp.maximum(.0485775 * speed, 1.)
@@ -51,7 +61,14 @@ def configure_plant(physics, profile):
             kt = jnp.maximum(coefficient + 4.492359e-6 * axial + 3.180793e-6 * crossflow, .05 * coefficient)
             rotor_thrust = nominal * (kt / coefficient)
             torque = jnp.sum(rotor_thrust[:, None] * torque_arms, axis=0)
-            torque += jnp.array([0., 0., config.motor_torque_coeff * (rotor_thrust @ spin)])
+            # Speed-dependent roll and pitch moments identified on the MonoRace logs.
+            torque += jnp.concatenate([inertia * (moment_v @ v + moment_vs @ (v * speed / rotor_limit)), jnp.zeros(1)])
+            # Yaw: steady rotor drag torque plus the reaction to rotor acceleration, which dominates yaw in the logs.
+            fraction = jnp.sqrt(jnp.maximum(nominal / config.motor_max_thrust, 0.))
+            target = jnp.sqrt(jnp.clip(command, 0., 1.))
+            acceleration = rotor_limit * (target - fraction) / jnp.where(target > fraction, tau_up, tau_down)
+            torque += jnp.array([0., 0., config.motor_torque_coeff * (rotor_thrust @ spin)
+                                 + rotor_inertia * (acceleration @ spin)])
             return el.SpatialForce(linear=jnp.array([0., 0., rotor_thrust.sum()]), torque=torque)
 
         return thrust

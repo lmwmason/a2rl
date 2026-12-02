@@ -114,17 +114,17 @@ The default airframe profile is identified from recorded flights, and `tests/tes
 
 ## Gate perception and state estimation
 
-A small U-Net (`training/gate_detector.py`, weights in `assets/gate-detector.pt`) finds the gate frames and the four inner corners from the 160 × 120 RGB frame alone. The simulator's gate geometry only labels and scores it. `training/gate_pose.py` matches the detected corners to the known gate map and fits the camera pose through the fisheye model. `training/state_estimator.py` fuses that pose with the IMU in an error-state Kalman filter.
+A small U-Net (`training/gate_detector.py`, weights in `assets/gate-detector.pt`) finds the gate frames and their inner corners from the 160 × 120 RGB frame alone. The simulator's gate geometry only labels and scores it. `training/gate_pose.py` matches the detected corners to the known gate map and fits the camera pose through the fisheye model. `training/state_estimator.py` fuses that pose with the IMU in an error-state Kalman filter.
 
 ```bash
 python -m tools.train_gate_detector runs/gate-detector/gatenet.pt          # gate-frame mask
-python -m tools.train_corner_detector runs/gate-detector/gatenet-corners.pt \
-  --init runs/gate-detector/gatenet.pt                                      # adds the corner heatmaps
+python -m tools.train_corner_detector runs/gate-detector/gatenet-agnostic.pt --agnostic \
+  --init runs/gate-detector/gatenet.pt                                      # adds one corner heatmap
 A2RL_ELODIN_TRACE=runs/trace.npy ...                                        # true state and IMU at every tick of an Elodin run
 python -m tools.evaluate_state_estimation runs/trace.npy                    # detector, pose fit and filter over that flight
 ```
 
-On the two-lap teacher flight the camera and IMU estimate has a 0.07 m position RMSE, against 17.9 m for the IMU alone. It tolerates exposure changes. It diverges when the believed gate positions are off by 0.5 m or more, and it has not seen a real camera. The table and limits are in the [validation report](docs/simulator-validation.md).
+On the two-lap teacher flight the camera and IMU estimate has a 0.05 m position RMSE, against 17.9 m for the IMU alone, and it tolerates exposure changes. It needs the gate map to be right to about 0.1 m: at 0.2 m most runs diverge. It has not seen a real camera. The table and limits are in the [validation report](docs/simulator-validation.md).
 
 `tools/record_flight_video.sh LABEL` flies the teacher in Elodin with Betaflight and writes `video/NN-LABEL/horizontal.mp4` and `vertical.mp4`: the RGB frame beside the detector's output, which sees only that RGB frame. The next free number is used for each run.
 

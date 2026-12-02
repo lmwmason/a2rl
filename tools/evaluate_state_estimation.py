@@ -75,6 +75,7 @@ def main():
     parser.add_argument("--start", type=float, default=1.5, help="seconds into the trace at which the estimate starts")
     parser.add_argument("--map-sigma", type=float, default=0., help="error of the believed gate positions in meters")
     parser.add_argument("--map-yaw", type=float, default=0., help="error of the believed gate headings in degrees")
+    parser.add_argument("--map-seed", type=int, default=1, help="seed of the random map errors")
     parser.add_argument("--exposure", type=float, default=1.)
     parser.add_argument("--fused-only", action="store_true")
     args = parser.parse_args()
@@ -82,7 +83,7 @@ def main():
     trace = np.load(args.trace)
     model = detector.load(args.detector)
     if args.map_sigma or args.map_yaw:
-        gg.CORNER_WORLD = perturbed_map(args.map_sigma, args.map_yaw)
+        gg.CORNER_WORLD = perturbed_map(args.map_sigma, args.map_yaw, args.map_seed)
     for fuse in ((True,) if args.fused_only else (False, True)):
         began = time.time()
         t, errors, stats = run(trace, model, args.threshold, fuse, args.start, args.exposure)

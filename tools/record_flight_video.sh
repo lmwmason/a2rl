@@ -4,8 +4,8 @@
 set -euo pipefail
 LABEL=${1:?label, for example teacher-corner-detector}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-DETECTOR=${2:-$ROOT/assets/gate-detector.pt}
-AIRFRAME=${3:-$ROOT/assets/a2rl-2025-airframe-teacher.toml}
+DETECTOR=$(realpath "${2:-$ROOT/assets/gate-detector.pt}")  # the flight runs from another directory
+AIRFRAME=$(realpath "${3:-$ROOT/assets/a2rl-2025-airframe-teacher.toml}")
 SECONDS_SIM=${4:-40}
 export A2RL_ELODIN_ROOT=${A2RL_ELODIN_ROOT:-$ROOT/../elodin-agp-setup/agp}
 SETUP=$(cd "$A2RL_ELODIN_ROOT/.." && pwd)

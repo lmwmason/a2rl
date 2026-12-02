@@ -20,6 +20,9 @@ def main():
     parser.add_argument("label", help="short name of this version, for example teacher-mask-detector")
     parser.add_argument("--folder", type=Path, default=Path(__file__).resolve().parents[1] / "video")
     args = parser.parse_args()
+    for source in (args.horizontal, args.vertical):
+        if not source.is_file() or source.stat().st_size < 10_000:
+            raise SystemExit(f"{source} is missing or empty, so no video folder was created.")
     args.folder.mkdir(parents=True, exist_ok=True)
     target = args.folder / f"{next_version(args.folder):02d}-{args.label}"
     target.mkdir()

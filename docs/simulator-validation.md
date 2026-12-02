@@ -124,7 +124,7 @@ The simulator's gate geometry labels and scores the detector. At run time the de
 | Stage | Result |
 | --- | --- |
 | Gate-frame mask (`training/gate_detector.py`, 16-32-64 channel U-Net) | Validation IoU 0.967 on 12,000 random poses around the course. IoU 0.948 averaged over the 959 frames of a full teacher flight |
-| Corner heatmaps, four inner corners per gate | 0.78 px mean error at 160 x 120. Recall 0.87 and precision 0.42 at threshold 0.3 (0.85 and 0.50 at 0.5). Most false detections have the right position and the wrong corner id, because the id of a corner seen from behind or edge-on is ambiguous |
+| Corner heatmap (one channel, any corner; `tools/train_corner_detector.py --agnostic`) | 0.53 px mean error at 160 x 120. Precision 0.74 and recall 0.72 at threshold 0.3. A four-channel variant that names each corner reached precision 0.42 and recall 0.87 at the same threshold, because the id of a corner seen from behind or edge-on is ambiguous, so the shipped model does not name corners |
 | Gate pose from corners (`training/gate_pose.py`) | Detections are matched to the nearest projected map corner of any id, then refined by a fisheye reprojection fit. From a start 0.52 m and 3 degrees off, the median error is 0.26 m and 1.9 degrees (p90 1.0 m and 6 degrees), with the worst frames showing one distant gate |
 | Kalman filter (`training/state_estimator.py`) | IMU at 1 kHz, camera pose at 30 Hz with the fit's covariance |
 
@@ -134,14 +134,14 @@ flight (31 s, noisy simulated IMU, frames rendered from the true state):
 | Condition | Position RMSE | Velocity RMSE | Attitude RMSE | Largest position error |
 | --- | --- | --- | --- | --- |
 | IMU only | 17.9 m | 1.60 m/s | 3.7 deg | 38.5 m |
-| Camera and IMU | 0.07 m | 0.13 m/s | 0.99 deg | 0.24 m |
-| Exposure 0.7 | 0.09 m | 0.16 m/s | 1.06 deg | 0.31 m |
-| Exposure 1.3 | 0.10 m | 0.15 m/s | 0.98 deg | 0.45 m |
-| Believed gate positions off by 0.2 m and 2 deg | 0.36 m | 0.43 m/s | 1.60 deg | 0.95 m |
-| Believed gate positions off by 0.5 m and 5 deg | 21 m, diverged | 4.6 m/s | 14.9 deg | 65 m |
+| Camera and IMU | 0.05 m | 0.11 m/s | 0.80 deg | 0.24 m |
+| Exposure 0.7 | 0.05 m | 0.09 m/s | 0.73 deg | 0.14 m |
+| Exposure 1.3 | 0.06 m | 0.12 m/s | 0.81 deg | 0.22 m |
+
+The believed gate map is the weak point. With the gate positions off by a random 0.1 m (and 1 degree of heading), four seeds give position RMSE of 0.21, 0.19, 0.33 and 0.18 m. At 0.2 m (2 degrees), three of four seeds diverge to 51–179 m and one holds at 0.50 m. The four-channel detector behaved the same way at 0.2 m (one of four held) and only half of its seeds held at 0.1 m. A single seed had looked better at 0.2 m, so the tolerance is about 0.1 m.
 
 Limits. The detector is trained on the simulator's renderer only, and nothing here has seen a real camera. Camera latency is not
-modeled. The filter assumes the gate map is known to better than about 0.3 m and loses track beyond that, so a real course needs a
+modeled. The filter assumes the gate map is known to about 0.1 m and usually loses track at 0.2 m, so a real course needs a
 map-uncertainty-aware association, or an online map correction, before this estimate can feed a controller.
 
 ## Reproduce the measurements
